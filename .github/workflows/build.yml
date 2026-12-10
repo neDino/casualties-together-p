@@ -1,0 +1,52 @@
+name: Build mod
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: [self-hosted, windows, x64, casualties-together]
+    env:
+      CASUALTIESTOGETHER_GAME_PATH: ${{ vars.CASUALTIESTOGETHER_GAME_PATH }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Verify game installation
+        shell: pwsh
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:CASUALTIESTOGETHER_GAME_PATH)) {
+            throw "Set the repository variable CASUALTIESTOGETHER_GAME_PATH to the full-game install directory."
+          }
+          $managed = Join-Path $env:CASUALTIESTOGETHER_GAME_PATH "CasualtiesUnknown_Data\Managed"
+          if (!(Test-Path (Join-Path $managed "Assembly-CSharp.dll"))) {
+            throw "Game assemblies not found in '$managed'. Install Casualties Unknown on the runner."
+          }
+
+      - name: Build ReleaseFullgame
+        run: dotnet build CasualtiesTogether.sln --configuration ReleaseFullgame
+
+      - name: Package plugin
+        shell: pwsh
+        run: |
+          $plugin = Join-Path $env:CASUALTIESTOGETHER_GAME_PATH "BepInEx\plugins\Together"
+          if (!(Test-Path (Join-Path $plugin "CasualtiesMP.dll"))) {
+            throw "Build output not found in '$plugin'."
+          }
+          $staging = Join-Path $env:RUNNER_TEMP "casualties-together-drop-in"
+          $stagingPlugin = Join-Path $staging "BepInEx\plugins\Together"
+          New-Item -ItemType Directory -Path $stagingPlugin -Force | Out-Null
+          Copy-Item -Path (Join-Path $plugin "*") -Destination $stagingPlugin -Recurse -Force
+          Compress-Archive -Path (Join-Path $staging "BepInEx") -DestinationPath "CasualtiesTogether-${{ github.sha }}.zip" -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CasualtiesTogether-${{ github.sha }}
+          path: CasualtiesTogether-${{ github.sha }}.zip
+          if-no-files-found: error

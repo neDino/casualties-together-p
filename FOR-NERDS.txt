@@ -63,7 +63,9 @@ also some commands that require player name as input can accept macros:
 --mp-servername My_Server   // override server name
 --mp-nosteam			// don't attach the game to steam (this locks you only to direct IP connection mode, and server browser does not work)
 --mp-hoststeam [public/private/friendsonly]   // create lobby when the game initializes
+--mp-spacewar // initialize Steam using Spacewar AppID 480 for testing; restores steam_appid.txt after initialization
 
+For Spacewar testing, start the Steam client and launch the game with --mp-spacewar (for example, as a non-Steam shortcut); do not launch the game's normal Steam entry, which supplies its own AppID. Steam lobbies and invites use Steamworks. Friends can be invited from the in-game Steam invite button or join via a Steam lobby invite / Join Game action.
 
 DEDICATED SERVER EXAMPLE: 
 "CasualtiesUnknown.exe -screen-fullscreen 0 -screen-height 360 -screen-width 640 --mp-ip-port 127.0.0.1:7790 --mp-setrule AllowJoinWhileInGame 1 --mp-setrule PLAYER_COUNT_LIMIT 64 --mp-setname Krokosha --mp-runcommand loadcustommusic --mp-startserver --mp-verbose --mp-min-plr-count 16 --mp-immidiate-start"

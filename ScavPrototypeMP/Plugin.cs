@@ -522,6 +522,7 @@ namespace Together {
 
         public static bool cmd_start__steam_lobby = false;
         public static string cmd_start__steam_lobby_type = "public";
+        public static bool UseSpacewarAppId { get; private set; }
         public static bool cmd_start__is_client = false;
         public static bool cmd_start__is_dedicated_server = false;
         public static bool cmd_joinself = false;
@@ -563,6 +564,11 @@ namespace Together {
             for (int i = 0; i < args.Length; i++) {
                 string arg = args[i];
 
+                if (arg == "--mp-spacewar") {
+                    UseSpacewarAppId = true;
+                    AnyCmdArgsPassed = true;
+                    log.LogInfo("CMD: Will initialize Steam with Spacewar AppID 480");
+                }
 
                 //--mp-test amputate_and_regrow
 

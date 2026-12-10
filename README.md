@@ -159,15 +159,15 @@ The Host must enter this console command:<br>
 
 # Building:
 
-Run script `scripts/prepare_workspace.py`
+Build on Windows with the game installed. The project needs the game's managed assemblies and Visual Studio 2022 C++ Build Tools (Desktop development with C++) to compile the native Steam networking library.
 
-It copies the game and installs bepinex.
+Run `py scripts/prepare_workspace.py` to copy the game into `CU_Fullgame` or `CU_Demo` and install BepInEx, then build from the repository root:
 
-**Visual Studio 2022** is recommended.
+```powershell
+dotnet build CasualtiesTogether.sln -c ReleaseFullgame
+```
 
-Open the project and compile it.
-
-Hit F5
+For a GitHub Actions build, configure a self-hosted Windows x64 runner with the label `casualties-together`, install the full game and Visual Studio 2022 C++ Build Tools on it, and add the repository variable `CASUALTIESTOGETHER_GAME_PATH` with the game's install directory. The `Build mod` workflow runs on pushes to `main` and manually, then publishes a drop-in plugin zip as a workflow artifact. Extract it into the game directory; BepInEx must already be installed.
 
 You have to launch multiple instances of the game manually or using scripts.
 

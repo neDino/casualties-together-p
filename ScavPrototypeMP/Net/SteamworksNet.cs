@@ -45,6 +45,7 @@ namespace Together {
 
         public static string steam_appid_path => System.IO.Path.Combine(BepInEx.Paths.GameRootPath, "steam_appid.txt");
 
+        public const uint CONST_STEAMAPPID_SPACEWAR = 480;
         public const uint CONST_STEAMAPPID_CASUALTIESUNKNOWN_DEMO = 4576510;
         public const uint CONST_STEAMAPPID_CASUALTIESUNKNOWN_PLAYTEST = 4584420;
         public const uint CONST_STEAMAPPID_CASUALTIESUNKNOWN_FULL = 4576490;
@@ -52,7 +53,7 @@ namespace Together {
         public static bool APP_IS_PIRATE {
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             get {
-                return Util.GameIsFull() && STEAM_APPID != CONST_STEAMAPPID_CASUALTIESUNKNOWN_PLAYTEST && STEAM_APPID != CONST_STEAMAPPID_CASUALTIESUNKNOWN_FULL;
+                return Util.GameIsFull() && !APP_IS_PLAYTEST && !APP_IS_FULL && !APP_IS_SPACEWAR;
             }
         }// 480
         public static bool APP_IS_DEMO {
@@ -73,6 +74,12 @@ namespace Together {
                 return STEAM_APPID == CONST_STEAMAPPID_CASUALTIESUNKNOWN_FULL;
             }
         }// 4576490
+        public static bool APP_IS_SPACEWAR {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            get {
+                return STEAM_APPID == CONST_STEAMAPPID_SPACEWAR;
+            }
+        }// 480
 
 
 
@@ -421,18 +428,20 @@ namespace Together {
     // this is called before creating this component, it checks if steamworks dll is present, if steam is working and everything is in order
     static void InitSteam() {
 
-            try {
-                if (!File.Exists(steam_appid_path)) {
-                    File.WriteAllText(steam_appid_path, (Util.GameIsFull() ?
-                        CONST_STEAMAPPID_CASUALTIESUNKNOWN_FULL // kinda useless?
-                        : CONST_STEAMAPPID_CASUALTIESUNKNOWN_DEMO // demo doesn't have steam_appid.txt bundled
-                        ).ToString());
-                }
-            } catch (Exception e) {
+            if (!Plugin.UseSpacewarAppId) {
+                try {
+                        if (!File.Exists(steam_appid_path)) {
+                            File.WriteAllText(steam_appid_path, (Util.GameIsFull() ?
+                            CONST_STEAMAPPID_CASUALTIESUNKNOWN_FULL // kinda useless?
+                            : CONST_STEAMAPPID_CASUALTIESUNKNOWN_DEMO // demo doesn't have steam_appid.txt bundled
+                            ).ToString());
+                    }
+                } catch (Exception e) {
 #if TESTING
-                Together.log.error($"Failed to get or create {steam_appid_path} {e}");
+                        Together.log.error($"Failed to get or create {steam_appid_path} {e}");
 #endif
-                //don't return yet, let Init crash and say what's wrong
+                    //don't return yet, let Init crash and say what's wrong
+                }
             }
 
             if (Loaded || Plugin.FORCE_NO_STEAM) {
@@ -451,7 +460,19 @@ namespace Together {
                 return;
             }
 
+            bool restoreSteamAppIdFile = false;
+            bool steamAppIdFileExisted = false;
+            byte[] previousSteamAppIdFile = null;
             try {
+                if (Plugin.UseSpacewarAppId) {
+                    steamAppIdFileExisted = File.Exists(steam_appid_path);
+                    if (steamAppIdFileExisted) {
+                        previousSteamAppIdFile = File.ReadAllBytes(steam_appid_path);
+                    }
+                    restoreSteamAppIdFile = true;
+                    File.WriteAllText(steam_appid_path, CONST_STEAMAPPID_SPACEWAR.ToString());
+                }
+
                 var init_resultcode = SteamAPI.InitEx(out var outSteamErrMsg);
                 switch (init_resultcode) {
                     case ESteamAPIInitResult.k_ESteamAPIInitResult_OK: {
@@ -465,16 +486,24 @@ namespace Together {
             } catch (Exception e) {
                 Together.log.error($"Fatally failed to initialize Steam: {e}");
                 return;
+            } finally {
+                if (restoreSteamAppIdFile) {
+                    try {
+                        if (steamAppIdFileExisted) {
+                            File.WriteAllBytes(steam_appid_path, previousSteamAppIdFile);
+                        } else {
+                            File.Delete(steam_appid_path);
+                        }
+                    } catch (Exception e) {
+                        log.LogError($"Failed to restore {steam_appid_path} after Steam initialization: {e}");
+                    }
+                }
             }
             log.LogInfo($"Steam loaded! Appid: {SteamUtils.GetAppID().m_AppId}");
             STEAM_APPID = SteamUtils.GetAppID().m_AppId;
-
-            if (Util.GameIsFull() && SteamUtils.GetAppID().m_AppId != CONST_STEAMAPPID_CASUALTIESUNKNOWN_PLAYTEST && SteamUtils.GetAppID().m_AppId != CONST_STEAMAPPID_CASUALTIESUNKNOWN_FULL) {
+            if (Plugin.UseSpacewarAppId && STEAM_APPID != CONST_STEAMAPPID_SPACEWAR) {
+                log.LogError($"Spacewar mode requested, but Steam initialized with AppID {STEAM_APPID} instead of 480.");
                 SteamAPI.Shutdown();
-                PlayerPrefsExtended.SetBool(Plugin.FORCEDISABLE_PLAYERPREF_KEY, true);
-                PlayerPrefs.Save();
-                File.Delete(steam_appid_path);
-                Plugin.RestartGame();
                 return;
             }
 
@@ -935,7 +964,7 @@ namespace Together {
                 l.plr_count = int.Parse(PLRCOUNT);
 
 
-                if (l.cur_layer > 4 && (Util.GameIsDemo() || (Util.GameIsFull() && !(APP_IS_PLAYTEST || APP_IS_FULL))) && CURRENT_LOBBY.lobby_steamID != slobby.lobby_steamID) {
+                if (l.cur_layer > 4 && (Util.GameIsDemo() || (Util.GameIsFull() && !(APP_IS_PLAYTEST || APP_IS_FULL || APP_IS_SPACEWAR))) && CURRENT_LOBBY.lobby_steamID != slobby.lobby_steamID) {
                     _lastLobbyDropReason = $"demo-layer-filter layer={l.cur_layer}";
                     return null;
                 }
@@ -1012,9 +1041,17 @@ namespace Together {
                 SteamFriends.SetRichPresence("steam_display", "STEAMDISPLAY TESST "); // this cannot be displayed if its a not valid localization tag
 #endif
 
-                SteamFriends.SetRichPresence("steam_player_group", LobbyId.ToString());
-                SteamFriends.SetRichPresence("steam_player_group_size", ScavPlayer.ClientIdToPlayerDict.Count.ToString());
+                if (IS_IN_LOBBY && LobbyId.IsValid()) {
+                    SteamFriends.SetRichPresence("connect", $"+connect_lobby {LobbyId}");
+                    SteamFriends.SetRichPresence("steam_player_group", LobbyId.ToString());
+                    SteamFriends.SetRichPresence("steam_player_group_size", ScavPlayer.ClientIdToPlayerDict.Count.ToString());
+                } else {
+                    SteamFriends.SetRichPresence("connect", null);
+                    SteamFriends.SetRichPresence("steam_player_group", null);
+                    SteamFriends.SetRichPresence("steam_player_group_size", null);
+                }
             } else {
+                SteamFriends.SetRichPresence("connect", null);
                 SteamFriends.SetRichPresence("steam_player_group", null);
                 SteamFriends.SetRichPresence("steam_player_group_size", null);
 
@@ -1769,12 +1806,36 @@ namespace Together {
         static void OnGameLobbyJoinRequested(GameLobbyJoinRequested_t pCallback) {
             steamtestlog("[" + GameLobbyJoinRequested_t.k_iCallback + " - GameLobbyJoinRequested] - " + pCallback.m_steamIDLobby + " -- " + pCallback.m_steamIDFriend);
 
+            JoinLobbyFromSteam(pCallback.m_steamIDLobby.m_SteamID);
+        }
+
+        static void JoinLobbyFromSteam(ulong lobbyId) {
             if (Multiplayer.IsNetworkActiveOrIsInGame()) {
                 Multiplayer.DoMultiplayerStatusMessageLog(Lang.Get("steam_joinrequest_in_game"));
             } else {
-                Multiplayer.DoMultiplayerStatusMessageLog(string.Format(Lang.Get("steam_joinrequest"), pCallback.m_steamIDLobby));
-                TransportSteamworks.OnWantToJoinLobby(pCallback.m_steamIDLobby.m_SteamID);
+                Multiplayer.DoMultiplayerStatusMessageLog(string.Format(Lang.Get("steam_joinrequest"), lobbyId));
+                TransportSteamworks.OnWantToJoinLobby(lobbyId);
             }
+        }
+
+        static bool TryParseRichPresenceLobbyId(string connect, out ulong lobbyId) {
+            lobbyId = 0;
+            if (string.IsNullOrWhiteSpace(connect)) {
+                return false;
+            }
+
+            string[] parts = connect.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 1) {
+                return ulong.TryParse(parts[0], out lobbyId) && lobbyId != 0;
+            }
+            for (int i = 0; i + 1 < parts.Length; i++) {
+                if ((parts[i] == "+connect_lobby" || parts[i] == "connect_lobby")
+                    && ulong.TryParse(parts[i + 1], out lobbyId)
+                    && lobbyId != 0) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         static void OnAvatarImageLoaded(AvatarImageLoaded_t pCallback) {
@@ -1803,6 +1864,11 @@ namespace Together {
 
         static void OnGameRichPresenceJoinRequested(GameRichPresenceJoinRequested_t pCallback) {
             steamtestlog("[" + GameRichPresenceJoinRequested_t.k_iCallback + " - GameRichPresenceJoinRequested] - " + pCallback.m_steamIDFriend + " -- " + pCallback.m_rgchConnect);
+            if (TryParseRichPresenceLobbyId(pCallback.m_rgchConnect, out ulong lobbyId)) {
+                JoinLobbyFromSteam(lobbyId);
+            } else {
+                log.LogWarning($"Ignoring Steam rich-presence join request with unsupported connect string: {pCallback.m_rgchConnect}");
+            }
         }
 
         static void OnGameConnectedClanChatMsg(GameConnectedClanChatMsg_t pCallback) {
